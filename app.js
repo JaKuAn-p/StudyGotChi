@@ -13,6 +13,23 @@ let timerInterval = null;
 let timerRemaining = 0;
 let timerCompleted = false;
 let pet = JSON.parse(localStorage.getItem('studygotchi-pet')) || { alive: true, sessions: 0, level: 1 };
+const outfits = [
+  { id: 'flower-crown', name: 'มงกุฎดอกไม้', price: 20 },
+  { id: 'star-hat', name: 'หมวกดาว', price: 30 },
+  { id: 'blue-scarf', name: 'ผ้าพันคอฟ้า', price: 40 }
+];
+pet.coins = Number(pet.coins) || 0;
+pet.ownedOutfits = Array.isArray(pet.ownedOutfits)
+  ? pet.ownedOutfits.filter((id) => outfits.some((outfit) => outfit.id === id))
+  : [];
+pet.equippedOutfit = pet.ownedOutfits.includes(pet.equippedOutfit) ? pet.equippedOutfit : null;
+let currentUsername = 'คุณ';
+let wardrobeMessage = '';
+const demoPlayers = [
+  { name: 'Mild', sessions: 12 },
+  { name: 'Beam', sessions: 8 },
+  { name: 'Ploy', sessions: 5 }
+];
 
 const $ = (selector) => document.querySelector(selector);
 const timeToMinutes = (time) => { const [hours, minutes] = time.split(':').map(Number); return hours * 60 + minutes; };
@@ -35,6 +52,8 @@ $('#loginForm').addEventListener('submit', (event) => {
   $('#loginError').hidden = true;
   $('#signedInUser').textContent = username;
   $('#userAvatar').textContent = username.charAt(0).toUpperCase();
+  currentUsername = username;
+  renderLeaderboard();
   $('#loginBackdrop').classList.add('is-hidden');
 });
 $('#userAvatar').addEventListener('click', () => {
@@ -52,6 +71,112 @@ function renderPet() {
   $('#pixelPet').classList.toggle('dead', !pet.alive);
   $('#petZ').hidden = pet.alive;
   $('#revivePet').hidden = pet.alive;
+  $('#petCoins').textContent = pet.coins;
+  const equippedOutfit = outfits.find((outfit) => outfit.id === pet.equippedOutfit);
+  $('#pixelPet').classList.toggle('has-outfit', Boolean(equippedOutfit));
+  $('#petAccessory').dataset.outfit = equippedOutfit?.id || '';
+  renderLeaderboard();
+}
+
+function renderWardrobe() {
+  $('#wardrobeCoins').textContent = pet.coins;
+  $('#wardrobeMessage').textContent = wardrobeMessage;
+  const list = $('#wardrobeList');
+  list.replaceChildren();
+
+  const addOutfitRow = (outfit, isRemoval = false) => {
+    const row = document.createElement('li');
+    row.className = 'wardrobe-item';
+    const icon = document.createElement('span');
+    icon.className = `outfit-sprite outfit-sprite--${isRemoval ? 'none' : outfit.id}`;
+    icon.setAttribute('aria-hidden', 'true');
+    const info = document.createElement('div');
+    info.className = 'wardrobe-item-info';
+    const name = document.createElement('strong');
+    name.textContent = isRemoval ? 'ไม่ใส่ชุด' : outfit.name;
+    const detail = document.createElement('small');
+    const owned = !isRemoval && pet.ownedOutfits.includes(outfit.id);
+    const equipped = isRemoval
+      ? !pet.equippedOutfit
+      : pet.equippedOutfit === outfit.id;
+    detail.textContent = isRemoval ? 'กลับไปใช้ลุคเดิม' : owned ? 'มีไอเทมนี้แล้ว' : `${outfit.price} coins`;
+    info.append(name, detail);
+
+    const button = document.createElement('button');
+    button.className = 'outfit-action-button';
+    button.type = 'button';
+    button.textContent = isRemoval
+      ? (equipped ? 'เลือกแล้ว' : 'ถอดชุด')
+      : equipped
+        ? 'ใส่อยู่'
+        : owned
+          ? 'ใส่'
+          : pet.coins >= outfit.price
+            ? 'ซื้อ'
+            : `ขาด ${outfit.price - pet.coins}`;
+    button.disabled = equipped || (!isRemoval && !owned && pet.coins < outfit.price);
+    button.addEventListener('click', () => selectOutfit(isRemoval ? null : outfit.id));
+
+    row.append(icon, info, button);
+    list.appendChild(row);
+  };
+
+  addOutfitRow(null, true);
+  outfits.forEach((outfit) => addOutfitRow(outfit));
+}
+
+function selectOutfit(outfitId) {
+  if (!outfitId) {
+    pet.equippedOutfit = null;
+    wardrobeMessage = 'ถอดชุดแล้ว';
+  } else {
+    const outfit = outfits.find((item) => item.id === outfitId);
+    if (!outfit) return;
+    if (!pet.ownedOutfits.includes(outfitId)) {
+      if (pet.coins < outfit.price) return;
+      pet.coins -= outfit.price;
+      pet.ownedOutfits.push(outfitId);
+      wardrobeMessage = `ซื้อ${outfit.name}แล้ว`;
+    } else {
+      wardrobeMessage = `ใส่${outfit.name}แล้ว`;
+    }
+    pet.equippedOutfit = outfitId;
+  }
+  savePet();
+  renderPet();
+  renderWardrobe();
+}
+
+function renderLeaderboard() {
+  const players = [
+    ...demoPlayers.map((player) => ({ ...player, isCurrent: false })),
+    { name: currentUsername, sessions: Number(pet.sessions) || 0, isCurrent: true }
+  ].sort((a, b) => b.sessions - a.sessions || Number(b.isCurrent) - Number(a.isCurrent) || a.name.localeCompare(b.name));
+  const medals = ['🥇', '🥈', '🥉'];
+  const list = $('#leaderboardList');
+  if (!list) return;
+  list.replaceChildren();
+  players.forEach((player, index) => {
+    const row = document.createElement('li');
+    row.className = `leaderboard-row${player.isCurrent ? ' is-current' : ''}`;
+    const rank = document.createElement('span');
+    rank.className = 'leaderboard-rank';
+    rank.textContent = medals[index] || `${index + 1}`;
+    const name = document.createElement('span');
+    name.className = 'leaderboard-name';
+    name.textContent = player.name;
+    if (player.isCurrent) {
+      const you = document.createElement('small');
+      you.textContent = 'คุณ';
+      name.append(' ', you);
+    }
+    const score = document.createElement('strong');
+    score.className = 'leaderboard-sessions';
+    score.textContent = `${player.sessions} เซสชัน`;
+    row.append(rank, name, score);
+    list.appendChild(row);
+  });
+  $('#leaderboardScore').textContent = `${Number(pet.sessions) || 0} เซสชัน`;
 }
 
 function completePetSession() {
@@ -60,6 +185,7 @@ function completePetSession() {
   pet.alive = true;
   pet.sessions += 1;
   pet.level = Math.floor(pet.sessions / 3) + 1;
+  pet.coins += 10;
   savePet();
   renderPet();
 }
@@ -87,7 +213,9 @@ function renderMiniCalendar() {
 
 function renderCalendar() {
   const dates = Array.from({ length: 7 }, (_, index) => new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + index));
-  $('#monthTitle').textContent = `${monthNames[weekStart.getMonth()]} ${weekStart.getFullYear() + 543}`;
+  $('#monthTitle').textContent = $('#leaderboardCard')?.hidden === false
+    ? 'Leaderboard'
+    : `${monthNames[weekStart.getMonth()]} ${weekStart.getFullYear() + 543}`;
   $('#weekHeader').innerHTML = '<div class="timezone">GMT+7</div>' + dates.map((date) => {
     const isToday = date.toDateString() === today.toDateString();
     return `<div class="day-header ${isToday ? 'today' : ''}"><span>${dayNames[date.getDay()]}</span><strong>${date.getDate()}</strong></div>`;
@@ -163,7 +291,7 @@ function startReading() {
 }
 
 function checkReminders() {
-  if (reminderEvent || !$('#reminderBackdrop').hidden || !$('#timerBackdrop').hidden) return;
+  if (reminderEvent || !$('#reminderBackdrop').hidden || !$('#timerBackdrop').hidden || !$('#wardrobeBackdrop').hidden) return;
   const now = new Date();
   const event = events.find((item) => {
     const start = eventDateForToday(item);
@@ -234,6 +362,15 @@ $('#deleteEvent').addEventListener('click', () => { events = events.filter((item
 $('#prevWeek').addEventListener('click', () => { weekStart.setDate(weekStart.getDate() - 7); renderCalendar(); });
 $('#nextWeek').addEventListener('click', () => { weekStart.setDate(weekStart.getDate() + 7); renderCalendar(); });
 $('#todayButton').addEventListener('click', () => { weekStart = new Date(today); weekStart.setDate(weekStart.getDate() - weekStart.getDay()); renderCalendar(); });
+$('#leaderboardButton').addEventListener('click', (event) => {
+  const showingLeaderboard = event.currentTarget.getAttribute('aria-pressed') === 'true';
+  $('#calendarCard')?.toggleAttribute('hidden', !showingLeaderboard);
+  $('#leaderboardCard').hidden = showingLeaderboard;
+  event.currentTarget.setAttribute('aria-pressed', String(!showingLeaderboard));
+  event.currentTarget.textContent = showingLeaderboard ? '🏆 Leaderboard' : 'ปฏิทิน';
+  $('#monthTitle').textContent = showingLeaderboard ? `${monthNames[weekStart.getMonth()]} ${weekStart.getFullYear() + 543}` : 'Leaderboard';
+  if (!showingLeaderboard) renderLeaderboard();
+});
 $('#snoozeReminder').addEventListener('click', () => {
   if (!reminderEvent) return;
   const key = reminderKey(reminderEvent);
@@ -244,7 +381,16 @@ $('#snoozeReminder').addEventListener('click', () => {
 });
 $('#startReading').addEventListener('click', startReading);
 $('#finishReading').addEventListener('click', () => { killPet(); clearInterval(timerInterval); $('#timerBackdrop').hidden = true; reminderEvent = null; });
-$('#revivePet').addEventListener('click', () => { pet = { alive: true, sessions: 0, level: 1 }; savePet(); renderPet(); });
+$('#dressUpButton').addEventListener('click', () => {
+  wardrobeMessage = '';
+  renderWardrobe();
+  $('#wardrobeBackdrop').hidden = false;
+});
+$('#closeWardrobe').addEventListener('click', () => { $('#wardrobeBackdrop').hidden = true; });
+$('#wardrobeBackdrop').addEventListener('click', (event) => {
+  if (event.target.id === 'wardrobeBackdrop') $('#wardrobeBackdrop').hidden = true;
+});
+$('#revivePet').addEventListener('click', () => { pet = { ...pet, alive: true, sessions: 0, level: 1 }; savePet(); renderPet(); });
 renderCalendar();
 renderPet();
 checkReminders();
