@@ -4,7 +4,8 @@ const shortDays = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.']
 const colors = { reading: 'event-reading', review: 'event-review', exam: 'event-exam' };
 const today = new Date();
 let weekStart = new Date(today);
-weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+weekStart = new Date(today.getFullYear(), today.getMonth(), 1);
+let selectedDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 let events = JSON.parse(localStorage.getItem('studygotchi-events-v2')) || [];
 let editingId = null;
 const plannerToday = new Date(today);
@@ -32,6 +33,7 @@ const demoPlayers = [
 ];
 
 const $ = (selector) => document.querySelector(selector);
+const formatDateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const timeToMinutes = (time) => { const [hours, minutes] = time.split(':').map(Number); return hours * 60 + minutes; };
 const formatTime = (time) => time.replace(':00', '.00').replace(':30', '.30');
 const saveEvents = () => localStorage.setItem('studygotchi-events-v2', JSON.stringify(events));
@@ -203,39 +205,104 @@ function renderMiniCalendar() {
   let html = `<div class="mini-head"><strong>${monthNames[weekStart.getMonth()]} ${weekStart.getFullYear() + 543}</strong><span class="mini-nav"><button class="mini-nav-button" id="miniPrev" aria-label="เดือนก่อน">‹</button><button class="mini-nav-button" id="miniNext" aria-label="เดือนถัดไป">›</button></span></div><div class="mini-week">${shortDays.map((day) => `<span>${day}</span>`).join('')}</div><div class="mini-dates">`;
   for (let i = 0; i < first.getDay(); i += 1) html += '<span class="muted">·</span>';
   for (let day = 1; day <= totalDays; day += 1) {
-    const selected = day === today.getDate() && weekStart.getMonth() === today.getMonth() ? 'selected' : '';
+    const selected = day === selectedDate.getDate() && weekStart.getMonth() === selectedDate.getMonth() ? 'selected' : '';
     html += `<span class="${selected}">${day}</span>`;
   }
   $('#miniCalendar').innerHTML = `${html}</div>`;
-  $('#miniPrev').addEventListener('click', () => { weekStart.setMonth(weekStart.getMonth() - 1); renderCalendar(); });
-  $('#miniNext').addEventListener('click', () => { weekStart.setMonth(weekStart.getMonth() + 1); renderCalendar(); });
+  $('#miniPrev').addEventListener('click', () => changeMonth(-1));
+  $('#miniNext').addEventListener('click', () => changeMonth(1));
 }
 
 function renderCalendar() {
-  const dates = Array.from({ length: 7 }, (_, index) => new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + index));
-  $('#monthTitle').textContent = $('#leaderboardCard')?.hidden === false
-    ? 'Leaderboard'
-    : `${monthNames[weekStart.getMonth()]} ${weekStart.getFullYear() + 543}`;
-  $('#weekHeader').innerHTML = '<div class="timezone">GMT+7</div>' + dates.map((date) => {
-    const isToday = date.toDateString() === today.toDateString();
-    return `<div class="day-header ${isToday ? 'today' : ''}"><span>${dayNames[date.getDay()]}</span><strong>${date.getDate()}</strong></div>`;
-  }).join('');
-  $('#timeColumn').innerHTML = Array.from({ length: 12 }, (_, index) => `<div class="time-label">${String(index + 7).padStart(2, '0')}:00</div>`).join('');
-  $('#weekGrid').innerHTML = '';
-  events.forEach((event) => {
-    const top = (timeToMinutes(event.start) - 420) / 60 * 60;
-    const height = Math.max((timeToMinutes(event.end) - timeToMinutes(event.start)) / 60 * 60, 38);
-    const element = document.createElement('article');
-    element.className = `event ${colors[event.type] || colors.reading}`;
-    element.dataset.type = event.type;
-    const eventDate = event.date ? new Date(`${event.date}T00:00:00`) : new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + event.day);
-    const dayOffset = Math.round((eventDate - weekStart) / 86400000);
-    element.style.cssText = `left:calc(${dayOffset} * 14.2857% + 5px);top:${top}px;width:calc(14.2857% - 10px);height:${height}px`;
-    element.innerHTML = `<div class="event-title">${event.title}</div><div class="event-time">${formatTime(event.start)} - ${formatTime(event.end)}</div>`;
-    element.addEventListener('click', () => openModal(event));
-    $('#weekGrid').appendChild(element);
-  });
+  const year = weekStart.getFullYear();
+  const month = weekStart.getMonth();
+  const first = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const gridStart = new Date(year, month, 1 - first.getDay());
+  const monthTitle = `${monthNames[month]} ${year + 543}`;
+  $('#monthTitle').textContent = $('#leaderboardCard')?.hidden === false ? 'Leaderboard' : monthTitle;
+  $('#weekHeader').innerHTML = shortDays.map((day) => `<span>${day}</span>`).join('');
+  const grid = $('#weekGrid');
+  grid.replaceChildren();
+
+  for (let index = 0; index < 42; index += 1) {
+    const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
+    const dateKey = formatDateKey(date);
+    const dayEvents = events.filter((item) => item.date
+      ? item.date === dateKey
+      : Number(item.day) === (date.getDay() || 7));
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = `month-day${date.getMonth() !== month ? ' is-outside' : ''}${date.toDateString() === today.toDateString() ? ' is-today' : ''}${date.toDateString() === selectedDate.toDateString() ? ' is-selected' : ''}`;
+    cell.setAttribute('aria-label', `${dayNames[date.getDay()]} ${date.getDate()} ${monthNames[date.getMonth()]}${dayEvents.length ? ` มีกิจกรรม ${dayEvents.length} รายการ` : ''}`);
+    const number = document.createElement('span');
+    number.className = 'month-day-number';
+    number.textContent = date.getDate();
+    cell.appendChild(number);
+    dayEvents.slice(0, 2).forEach((item) => {
+      const preview = document.createElement('span');
+      preview.className = `month-event-preview ${colors[item.type] || colors.reading}`;
+      preview.textContent = item.title;
+      cell.appendChild(preview);
+    });
+    if (dayEvents.length > 2) {
+      const more = document.createElement('span');
+      more.className = 'month-event-more';
+      more.textContent = `+${dayEvents.length - 2} รายการ`;
+      cell.appendChild(more);
+    }
+    cell.addEventListener('click', () => {
+      selectedDate = date;
+      if (date.getMonth() !== month || date.getFullYear() !== year) {
+        weekStart = new Date(date.getFullYear(), date.getMonth(), 1);
+      }
+      renderCalendar();
+    });
+    grid.appendChild(cell);
+  }
+  renderSelectedDay();
   renderMiniCalendar();
+}
+
+function renderSelectedDay() {
+  const dateKey = formatDateKey(selectedDate);
+  const dayEvents = events.filter((item) => item.date
+    ? item.date === dateKey
+    : Number(item.day) === (selectedDate.getDay() || 7));
+  $('#selectedDayTitle').textContent = `${dayNames[selectedDate.getDay()]} ${selectedDate.getDate()} ${monthNames[selectedDate.getMonth()]}`;
+  const list = $('#selectedDayEvents');
+  list.replaceChildren();
+  if (!dayEvents.length) {
+    const empty = document.createElement('p');
+    empty.className = 'selected-day-empty';
+    empty.textContent = 'วันนี้ยังไม่มีกิจกรรม';
+    list.appendChild(empty);
+    return;
+  }
+  dayEvents.sort((a, b) => a.start.localeCompare(b.start)).forEach((item) => {
+    const entry = document.createElement('button');
+    entry.type = 'button';
+    entry.className = `selected-day-event ${colors[item.type] || colors.reading}`;
+    const details = document.createElement('span');
+    details.className = 'selected-day-event-info';
+    const title = document.createElement('strong');
+    title.textContent = item.title;
+    const description = document.createElement('small');
+    description.textContent = `${formatTime(item.start)} - ${formatTime(item.end)}${item.description ? ` · ${item.description}` : ''}`;
+    details.append(title, description);
+    const edit = document.createElement('span');
+    edit.className = 'selected-day-event-edit';
+    edit.textContent = 'ดูรายละเอียด ›';
+    entry.append(details, edit);
+    entry.addEventListener('click', () => openModal(item));
+    list.appendChild(entry);
+  });
+}
+
+function changeMonth(offset) {
+  weekStart = new Date(weekStart.getFullYear(), weekStart.getMonth() + offset, 1);
+  selectedDate = new Date(weekStart);
+  renderCalendar();
 }
 
 function openModal(event = null) {
@@ -243,7 +310,7 @@ function openModal(event = null) {
   $('#modalTitle').textContent = event ? 'แก้ไขตาราง' : 'วางแผนการอ่าน';
   $('#deleteEvent').hidden = !event;
   $('#eventForm').title.value = event?.title || '';
-  $('#eventForm').day.value = event?.day ?? 1;
+  $('#eventForm').date.value = event?.date || formatDateKey(selectedDate);
   $('#eventForm').type.value = event?.type || 'reading';
   $('#eventForm').start.value = event?.start || '09:00';
   $('#eventForm').end.value = event?.end || '10:00';
@@ -258,10 +325,10 @@ function eventDateForToday(event) {
   if (event.date) return new Date(`${event.date}T${event.start}:00`);
   const date = new Date(today);
   date.setDate(date.getDate() + (Number(event.day) - 1 - date.getDay() + 7) % 7);
-  return new Date(`${date.toISOString().slice(0, 10)}T${event.start}:00`);
+  return new Date(`${formatDateKey(date)}T${event.start}:00`);
 }
 
-function reminderKey(event, date = new Date()) { return `${event.id}-${date.toISOString().slice(0, 10)}`; }
+function reminderKey(event, date = new Date()) { return `${event.id}-${formatDateKey(date)}`; }
 
 function showReminder(event) {
   reminderEvent = event;
@@ -295,7 +362,7 @@ function checkReminders() {
   const now = new Date();
   const event = events.find((item) => {
     const start = eventDateForToday(item);
-    const end = new Date(`${start.toISOString().slice(0, 10)}T${item.end}:00`);
+    const end = new Date(`${formatDateKey(start)}T${item.end}:00`);
     const key = reminderKey(item, now);
     const snoozedUntil = Number(localStorage.getItem(`studygotchi-snooze-${key}`) || 0);
     return now >= start && now < end && now.getTime() >= snoozedUntil && !localStorage.getItem(`studygotchi-reminded-${key}`);
@@ -320,8 +387,8 @@ function updatePlanPreview() {
   $('#planPreview').textContent = `ระบบจะสร้าง ${days} เซสชัน รวม ${hours * days} ชั่วโมง วันละ ${hours} ชั่วโมง เริ่มตั้งแต่วันนี้`;
 }
 
-$('#daySelect').innerHTML = dayNames.slice(1).map((name, index) => `<option value="${index + 1}">${name}</option>`).join('');
 $('#createButton').addEventListener('click', () => { $('#plannerBackdrop').hidden = false; updatePlanPreview(); $('#plannerForm').subject.focus(); });
+$('#addSelectedDay').addEventListener('click', () => openModal());
 $('#closeModal').addEventListener('click', closeModal);
 $('#cancelModal').addEventListener('click', closeModal);
 $('#modalBackdrop').addEventListener('click', (event) => { if (event.target.id === 'modalBackdrop') closeModal(); });
@@ -342,11 +409,11 @@ $('#plannerForm').addEventListener('submit', (event) => {
   for (let index = 0; index < days; index += 1) {
     const date = new Date(plannerToday);
     date.setDate(date.getDate() + index);
-    events.push({ id: Date.now() + index, title: `${data.subject} · วันที่ ${index + 1}`, date: date.toISOString().slice(0, 10), start: data.start, end: data.end, type: 'reading', description: `เซสชันที่ ${index + 1} จาก ${days}` });
+    events.push({ id: Date.now() + index, title: `${data.subject} · วันที่ ${index + 1}`, date: formatDateKey(date), start: data.start, end: data.end, type: 'reading', description: `เซสชันที่ ${index + 1} จาก ${days}` });
   }
   saveEvents();
-  weekStart = new Date(plannerToday);
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+  weekStart = new Date(plannerToday.getFullYear(), plannerToday.getMonth(), 1);
+  selectedDate = new Date(plannerToday.getFullYear(), plannerToday.getMonth(), plannerToday.getDate());
   renderCalendar();
   closePlanner();
 });
@@ -356,12 +423,18 @@ $('#eventForm').addEventListener('submit', (event) => {
   if (timeToMinutes(data.end) <= timeToMinutes(data.start)) return;
   if (editingId) events = events.map((item) => item.id === editingId ? { ...item, ...data } : item);
   else events.push({ ...data, id: Date.now() });
+  selectedDate = new Date(`${data.date}T00:00:00`);
+  weekStart = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
   saveEvents(); renderCalendar(); closeModal();
 });
 $('#deleteEvent').addEventListener('click', () => { events = events.filter((item) => item.id !== editingId); saveEvents(); renderCalendar(); closeModal(); });
-$('#prevWeek').addEventListener('click', () => { weekStart.setDate(weekStart.getDate() - 7); renderCalendar(); });
-$('#nextWeek').addEventListener('click', () => { weekStart.setDate(weekStart.getDate() + 7); renderCalendar(); });
-$('#todayButton').addEventListener('click', () => { weekStart = new Date(today); weekStart.setDate(weekStart.getDate() - weekStart.getDay()); renderCalendar(); });
+$('#prevWeek').addEventListener('click', () => changeMonth(-1));
+$('#nextWeek').addEventListener('click', () => changeMonth(1));
+$('#todayButton').addEventListener('click', () => {
+  weekStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  selectedDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  renderCalendar();
+});
 $('#leaderboardButton').addEventListener('click', (event) => {
   const showingLeaderboard = event.currentTarget.getAttribute('aria-pressed') === 'true';
   $('#calendarCard')?.toggleAttribute('hidden', !showingLeaderboard);
